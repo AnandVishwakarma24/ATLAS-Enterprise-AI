@@ -15,5 +15,6 @@
       "database": "atlas_ai_6u7f",
       "username": "atlas_users"
     }
-  ]
+  ],
+  "python-envs.defaultEnvManager": "ms-python.python:venv"
 }

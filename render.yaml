@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: atlas-enterprise-ai
+    runtime: docker
+    repo: https://github.com/AnandVishwakarma24/ATLAS-Enterprise-AI
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /health/live
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AWS_REGION
+        value: us-east-1
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: BEDROCK_EMBED_MODEL
+        value: amazon.titan-embed-text-v2:0
+      - key: BEDROCK_CHAT_MODEL
+        value: amazon.nova-lite-v1:0
+      - key: EMBED_DIM
+        value: "1024"
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: PINECONE_INDEX_HOST
+        sync: false
+      - key: PINECONE_CLOUD
+        value: aws
+      - key: PINECONE_REGION
+        value: us-east-1
+      - key: PINECONE_READY_TIMEOUT
+        value: "180"
+      - key: HITL_ENABLED
+        value: "true"
+      - key: MEMORY_TURNS
+        value: "6"
+      - key: RIUS_DISABLED
+        value: "true"
+      - key: RIUS_API_KEY
+        sync: false
+      - key: RIUS_SERVICE_NAME
+        value: atlas-enterprise-ai

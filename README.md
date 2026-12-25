@@ -255,7 +255,9 @@ python -m compileall -q app worker
 
 ## Deployment
 
-The repository does not currently include a Dockerfile or a GitHub Actions deployment workflow. Deploying it requires creating and securing those components, configuring service credentials safely, and adding health checks and rollback procedures. Do not treat a successful container start as proof that all dependent services are available.
+The repository includes a Dockerfile, a GitHub Actions CI/CD workflow, and a Render Blueprint (`render.yaml`). The Render Blueprint builds the Dockerfile, uses `/health/live` for health checks, and requires secret values to be entered in the Render dashboard.
+
+In Render, create a new Blueprint from this repository and complete the prompted environment values. The service uses the free plan by default. A successful container start does not prove that PostgreSQL, AWS, or Pinecone are reachable.
 
 ## Troubleshooting
 

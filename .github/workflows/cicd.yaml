@@ -189,14 +189,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          INSTANCE_ID=$(aws cloudformation describe-stack-resources \
-            --stack-name atlas-enterprise-ai \
-            --logical-resource-id EC2Instance \
-            --query "StackResources[0].PhysicalResourceId" \
+          INSTANCE_ID="i-0628e0d2d1857c0a0"
+
+          INSTANCE_STATE=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].State.Name" \
             --output text)
 
-          if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "None" ]; then
-            echo "::error::EC2 instance resource was not found in the CloudFormation stack"
+          if [ "$INSTANCE_STATE" != "running" ]; then
+            echo "::error::EC2 instance $INSTANCE_ID is not running (state: $INSTANCE_STATE)"
             exit 1
           fi
 

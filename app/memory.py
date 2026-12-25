@@ -3,7 +3,7 @@ from app.db import connection
 from app.config import settings
 
 def history(tenant: str, conversation_id: uuid. UUID):
-    with connection as conn:
+    with connection() as conn:
         rows = conn.execute("""SELECT role, content FROM (
             SELECT id, role, content, created_at FROM chat_messages
             WHERE tenant_id=%s AND conversation_id=%s ORDER BY id DESC LIMIT %s

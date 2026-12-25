@@ -24,34 +24,36 @@ def index():
 
     try:
         info = pc.describe_index(name)
-    except Exception as e:
+    except Exception as exc:
         #only create on an actual 404: never hide auth/network failures.
-        if getattr(e, 'status',None) != 404:
+        if getattr(exc, 'status_code', None) != 404:
             raise
         log.info('Create Pinecone index %s {dimension=%d,metric=cosine}', name, s.embed_dim)
         try:
-            pc.create_index(name, dimension=s.embed_dim, metric='cosine', spec=ServerlessSpec(cloud=s.pinecone_cloud,region=s.pinecone_region))
-        except Exception as e2:
+            info = pc.create_index(name, dimension=s.embed_dim, metric='cosine',
+                                   spec=ServerlessSpec(cloud=s.pinecone_cloud, region=s.pinecone_region))
+        except Exception as create_error:
             #Another process may have ccreated the index concurrentl.
-            if getattr(e2, 'status',None) != 409:
+            if getattr(create_error, 'status_code', None) != 409:
                 raise
             info = pc.describe_index(name)
-        if int(info.dimension) != s.embed_dim:
-            raise ValueError(f"Pinecone index {name} dimension={info.dimension},expected {s.embed_dim}"
-                             'Use a different idex name or matching EMBED_DIM')
-        if str(info.metric).lower() != 'cosine':
-            raise ValueError(f"Pinecone index {name} must use cosine metric, got {info.metric}")
-        deadline =time.monotonic() + s.pinecone_ready_timeout
-        while not pc.describe_index(name).status['ready']:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"Pinecone index {name} was not ready within {s.pinecone_ready_timeout} seconds")
-            time.sleep(3)
-        log.info("Pinecone index %s is ready", name)
-        return pc.Index(name)
+    if int(info.dimension) != s.embed_dim:
+        raise ValueError(f"Pinecone index {name} dimension={info.dimension}, expected {s.embed_dim}"
+                         " Use a different index name or matching EMBED_DIM")
+    if str(info.metric).lower() != 'cosine':
+        raise ValueError(f"Pinecone index {name} must use cosine metric, got {info.metric}")
+    deadline = time.monotonic() + s.pinecone_ready_timeout
+    while not info.status['ready']:
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Pinecone index {name} was not ready within {s.pinecone_ready_timeout} seconds")
+        time.sleep(3)
+        info = pc.describe_index(name)
+    log.info("Pinecone index %s is ready", name)
+    return pc.Index(name)
 def namespace(tenant):
     return 'tenant-' + tenant
 @trace("upsert")
-def upsert(tenant,record):
+def upsert(tenant, vectors):
     return index().upsert(vectors=vectors, namespace=namespace(tenant))
 
 @trace("search")
@@ -62,7 +64,7 @@ def search(tenant, vector, group, owner, limit=5):
             for n in result.matches] 
 
 
-def delete_document(denant,ids):
+def delete_document(tenant, ids):
     if ids:
-        index().delete(ids=ids,namaspace=namespace(tenant))
+        index().delete(ids=ids, namespace=namespace(tenant))
         

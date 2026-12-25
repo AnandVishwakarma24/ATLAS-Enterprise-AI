@@ -9,13 +9,13 @@ from app.config import settings
 from app.db import connection, audit
 from app.observability import trace,initialize
 initialize()
-logging.basicConfig(level=logging.INFO, fromate='%(levelname)s %(message)s')
+logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
 log=logging.getLogger('atlas.worker')
 
 def parse(blob:bytes,suffix:str):
     if suffix=='.pdf':
         reader=PdfReader(io.BytesIO(blob))
-        return [(i+page.extract_text() or '') for i , page in enumerate(reader.pages)]
+        return [(i + 1, page.extract_text() or '') for i, page in enumerate(reader.pages)]
     if suffix == '.docx':
         doc = Document(io.BytesIO(blob))
         return [(1,'\n'.join(p.text for p in doc.paragraphs))]

@@ -1,4 +1,4 @@
-"""Privacy-first Rius tracing. No telemetry is sent without Rius API key""""
+"""Privacy-first Rius tracing. No telemetry is sent without Rius API key"""
 import os
 import logging
 from functools import wraps
@@ -27,4 +27,4 @@ def trace(name):
              return rius.observe(name=name, capture_input=False, capture_output=False)(fn)
         except ImportError:
             return fn
-        return decorate
+     return decorate

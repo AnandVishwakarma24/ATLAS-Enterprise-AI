@@ -153,7 +153,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$INSTANCE_ID"
+          if [ -z "$INSTANCE_ID" ]; then
+            echo "::error::EC2_INSTANCE_ID environment secret is missing"
+            exit 1
+          fi
+
+          if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{8}([0-9a-f]{9})?$ ]]; then
+            echo "::error::EC2_INSTANCE_ID must be a valid EC2 instance ID"
+            exit 1
+          fi
 
           INSTANCE_STATE=$(aws ec2 describe-instances \
             --instance-ids "$INSTANCE_ID" \

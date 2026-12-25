@@ -166,11 +166,6 @@ jobs:
             exit 1
           fi
 
-          PROFILE_ARN=$(aws iam get-instance-profile \
-            --instance-profile-name "$PROFILE_NAME" \
-            --query "InstanceProfile.Arn" \
-            --output text)
-
           ASSOCIATION_ID=$(aws ec2 describe-iam-instance-profile-associations \
             --filters "Name=instance-id,Values=$INSTANCE_ID" \
             --query "IamInstanceProfileAssociations[0].AssociationId" \
@@ -179,11 +174,11 @@ jobs:
           if [ "$ASSOCIATION_ID" = "None" ] || [ -z "$ASSOCIATION_ID" ]; then
             aws ec2 associate-iam-instance-profile \
               --instance-id "$INSTANCE_ID" \
-              --iam-instance-profile Arn="$PROFILE_ARN"
+              --iam-instance-profile Name="$PROFILE_NAME"
           else
             aws ec2 replace-iam-instance-profile-association \
               --association-id "$ASSOCIATION_ID" \
-              --iam-instance-profile Arn="$PROFILE_ARN"
+              --iam-instance-profile Name="$PROFILE_NAME"
           fi
 
           for attempt in {1..30}; do

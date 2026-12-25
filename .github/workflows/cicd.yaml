@@ -182,6 +182,27 @@ jobs:
           fi
 
           for attempt in {1..30}; do
+            ASSOCIATION_STATE=$(aws ec2 describe-iam-instance-profile-associations \
+              --filters "Name=instance-id,Values=$INSTANCE_ID" \
+              --query "IamInstanceProfileAssociations[0].State" \
+              --output text)
+
+            if [ "$ASSOCIATION_STATE" = "associated" ]; then
+              break
+            fi
+
+            sleep 10
+          done
+
+          if [ "$ASSOCIATION_STATE" != "associated" ]; then
+            echo "::error::IAM instance profile association did not complete"
+            exit 1
+          fi
+
+          aws ec2 reboot-instances --instance-ids "$INSTANCE_ID"
+          aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+
+          for attempt in {1..30}; do
             SSM_STATUS=$(aws ssm describe-instance-information \
               --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
               --query "InstanceInformationList[0].PingStatus" \

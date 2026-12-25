@@ -1,10 +1,9 @@
 import re
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, Depends,HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Depends,HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from app.observability import initialize
 from app.demo_context import principal, Principal
@@ -24,7 +23,6 @@ initialize()
 BASE=Path(__file__).resolve().parent
 app=FastAPI(title='Atlas Enterprise RAG',docs_url='/api/docs')
 app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
-templates=Jinja2Templates(directory=BASE/'templates')
 
 
 
@@ -42,9 +40,9 @@ class Feedback(BaseModel):
     rating:int=Field(ge=-1,le=1)
     note:str=Field(default='', max_length=500)
 
-@app.get('/',response_class=HTMLResponse)
-def hone(request:Request):
-    return templates.TemplateResponse('index.html',{'request':request,'region':settings().aws_region,'mode':'single-workkspace demo'})
+@app.get('/')
+def hone():
+    return FileResponse(BASE/'templates'/'index.html')
 
 
 @app.get('/health/live')

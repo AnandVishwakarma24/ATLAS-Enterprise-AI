@@ -118,6 +118,62 @@ jobs:
           aws-region: us-east-1
 
       # ----------------------------------------
+      # CREATE APPLICATION SSM PARAMETERS
+      # ----------------------------------------
+
+      - name: Create Application SSM Parameters
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          BEDROCK_EMBED_MODEL: ${{ secrets.BEDROCK_EMBED_MODEL }}
+          BEDROCK_CHAT_MODEL: ${{ secrets.BEDROCK_CHAT_MODEL }}
+          EMBED_DIM: ${{ secrets.EMBED_DIM }}
+          PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+          PINECONE_INDEX_NAME: ${{ secrets.PINECONE_INDEX_NAME }}
+          PINECONE_CLOUD: ${{ secrets.PINECONE_CLOUD }}
+          PINECONE_REGION: ${{ secrets.PINECONE_REGION }}
+          PINECONE_READY_TIMEOUT: ${{ secrets.PINECONE_READY_TIMEOUT }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RIUS_API_KEY: ${{ secrets.RIUS_API_KEY }}
+          RIUS_SERVICE_NAME: ${{ secrets.RIUS_SERVICE_NAME }}
+          RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
+          RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
+          HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
+          MEMORY_TURNS: ${{ secrets.MEMORY_TURNS }}
+        run: |
+          set -euo pipefail
+
+          put_parameter() {
+            aws ssm put-parameter \
+              --name "/atlas-enterprise-ai/$1" \
+              --type SecureString \
+              --value "$2" \
+              --overwrite \
+              >/dev/null
+          }
+
+          put_parameter aws-access-key-id "$AWS_ACCESS_KEY_ID"
+          put_parameter aws-secret-access-key "$AWS_SECRET_ACCESS_KEY"
+          put_parameter aws-region "us-east-1"
+          put_parameter s3-bucket "$S3_BUCKET"
+          put_parameter bedrock-embed-model "$BEDROCK_EMBED_MODEL"
+          put_parameter bedrock-chat-model "$BEDROCK_CHAT_MODEL"
+          put_parameter embed-dim "$EMBED_DIM"
+          put_parameter pinecone-api-key "$PINECONE_API_KEY"
+          put_parameter pinecone-index-host "$PINECONE_INDEX_NAME"
+          put_parameter pinecone-cloud "$PINECONE_CLOUD"
+          put_parameter pinecone-region "$PINECONE_REGION"
+          put_parameter pinecone-ready-timeout "$PINECONE_READY_TIMEOUT"
+          put_parameter database-url "$DATABASE_URL"
+          put_parameter rius-api-key "${RIUS_API_KEY:-disabled}"
+          put_parameter rius-service-name "${RIUS_SERVICE_NAME:-atlas-enterprise-ai}"
+          put_parameter rius-disabled "${RIUS_DISABLED:-true}"
+          put_parameter rius-capture-content "${RIUS_CAPTURE_CONTENT:-false}"
+          put_parameter hitl-enabled "${HITL_ENABLED:-true}"
+          put_parameter memory-turns "${MEMORY_TURNS:-6}"
+
+      # ----------------------------------------
       # ENABLE SSM ON EC2 INSTANCE
       # ----------------------------------------
 
@@ -309,6 +365,31 @@ jobs:
               Parameters: {
                 commands: [
                   "set -euo pipefail",
+                  "apt-get update",
+                  "DEBIAN_FRONTEND=noninteractive apt-get install -y awscli docker.io",
+                  "systemctl enable --now docker",
+                  "mkdir -p /opt",
+                  ": > /opt/atlas.env",
+                  "printf 'AWS_ACCESS_KEY_ID=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/aws-access-key-id --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'AWS_SECRET_ACCESS_KEY=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/aws-secret-access-key --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'AWS_REGION=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/aws-region --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'S3_BUCKET=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/s3-bucket --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'BEDROCK_EMBED_MODEL=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/bedrock-embed-model --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'BEDROCK_CHAT_MODEL=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/bedrock-chat-model --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'EMBED_DIM=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/embed-dim --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'PINECONE_API_KEY=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/pinecone-api-key --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'PINECONE_INDEX_HOST=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/pinecone-index-host --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'PINECONE_CLOUD=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/pinecone-cloud --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'PINECONE_REGION=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/pinecone-region --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'PINECONE_READY_TIMEOUT=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/pinecone-ready-timeout --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'DATABASE_URL=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/database-url --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'RIUS_API_KEY=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/rius-api-key --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'RIUS_SERVICE_NAME=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/rius-service-name --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'RIUS_DISABLED=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/rius-disabled --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'RIUS_CAPTURE_CONTENT=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/rius-capture-content --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'HITL_ENABLED=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/hitl-enabled --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "printf 'MEMORY_TURNS=%s\n' \"$(aws ssm get-parameter --name /atlas-enterprise-ai/memory-turns --with-decryption --query Parameter.Value --output text)\" >> /opt/atlas.env",
+                  "chmod 600 /opt/atlas.env",
                   ("aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin " + $registry),
                   ("docker pull " + $image),
                   "docker rm -f atlas-enterprise-ai || true",
@@ -323,15 +404,21 @@ jobs:
             --query "Command.CommandId" \
             --output text)
 
-          aws ssm wait command-executed \
-            --command-id "$COMMAND_ID" \
-            --instance-id "$INSTANCE_ID"
+          for attempt in {1..60}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query Status \
+              --output text 2>/dev/null || true)
 
-          STATUS=$(aws ssm get-command-invocation \
-            --command-id "$COMMAND_ID" \
-            --instance-id "$INSTANCE_ID" \
-            --query Status \
-            --output text)
+            case "$STATUS" in
+              Success|Failed|Cancelled|TimedOut)
+                break
+                ;;
+            esac
+
+            sleep 5
+          done
 
           if [ "$STATUS" != "Success" ]; then
             echo "::error::SSM deployment failed with status: $STATUS"
@@ -339,6 +426,11 @@ jobs:
               --command-id "$COMMAND_ID" \
               --instance-id "$INSTANCE_ID" \
               --query StandardErrorContent \
+              --output text
+            aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query StandardOutputContent \
               --output text
             exit 1
           fi

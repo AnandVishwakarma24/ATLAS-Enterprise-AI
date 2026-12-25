@@ -1,42 +1,115 @@
+<div align="center">
+
 # ATLAS Enterprise AI
 
-ATLAS is a single-workspace demonstration of an enterprise document assistant. It accepts documents, stores them in S3, extracts and embeds their text, indexes the vectors in Pinecone, and answers questions with citations using Amazon Bedrock and a LangGraph retrieval flow.
+### Enterprise Document Assistant with RAG, LangGraph, Amazon Bedrock, and Pinecone
 
-> **Demo status:** This project uses a fixed demo principal rather than real user authentication. The built-in authorization checks and deterministic guardrails are not a replacement for production identity, access-control, or security controls. Do not expose this demo publicly with real documents or credentials.
+Document ingestion · Grounded chat · Conversation memory · Guardrails · Approval records · Observability
 
-## Features
+[Overview](#overview) · [Architecture](#architecture) · [Quick Start](#quick-start) · [API](#api-reference) · [Security](#security-and-limitations)
 
-- Upload PDF, DOCX, TXT, and Markdown files through a browser flow using S3 presigned URLs.
-- Extract document text, create Titan Text Embeddings V2 vectors, and store them in a tenant namespace in Pinecone.
-- Retrieve authorized passages and generate answers with Amazon Nova Lite.
-- Show source excerpts and page numbers with answers.
-- Store document metadata, audit events, conversation history, feedback, and approval records in PostgreSQL.
-- Provide deterministic input/output checks and a lightweight approval workflow.
-- Render a browser interface with FastAPI, Jinja2, and static HTML/CSS/JavaScript.
+</div>
+
+---
+
+## Overview
+
+ATLAS is a single-workspace demonstration of an enterprise document assistant. Users upload documents through a browser interface, ask questions about indexed content, and receive answers with source excerpts. The application uses FastAPI, LangGraph, Amazon Bedrock, Pinecone, PostgreSQL, and Amazon S3.
+
+> **Project status:** This is a learning/demo project, not a production-ready security boundary. It uses a fixed demo principal rather than real authentication. Do not expose it publicly or use it with sensitive documents without implementing proper identity, access control, and operational safeguards.
+
+## Key Features
+
+| Capability | Description |
+| --- | --- |
+| Document uploads | Browser uploads files directly to a private S3 bucket using presigned URLs. |
+| Document ingestion | Extract text from PDF, DOCX, TXT, and Markdown files, embed it, and index it in Pinecone. |
+| Retrieval-augmented chat | Retrieve tenant-scoped passages and generate grounded answers with Amazon Bedrock. |
+| Source excerpts | Return document titles, page numbers, and excerpts with answers. |
+| Conversation memory | Persist recent turns in PostgreSQL for follow-up questions. |
+| Input/output checks | Apply deterministic checks for selected prompt-injection phrases and sensitive output patterns. |
+| Human review | Record selected approval requests and decisions; decisions do not execute actions. |
+| Audit and feedback | Persist audit events, feedback, document metadata, approvals, and conversations in PostgreSQL. |
+| Optional observability | Initialize GlassFlow Rius tracing when configured. |
+| Web UI | Use the included HTML, CSS, and JavaScript interface. |
+
+## Technology Stack
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| Backend | Python, FastAPI, Uvicorn | HTTP API and application server |
+| Frontend | Jinja2, HTML, CSS, JavaScript | Browser interface |
+| Workflow | LangGraph | Stateful retrieval and generation flow |
+| Chat model | Amazon Bedrock Nova Lite | Generate answers |
+| Embedding model | Amazon Bedrock Titan Text Embeddings V2 | Create 1,024-dimensional vectors |
+| Vector database | Pinecone | Similarity search over document chunks |
+| Object storage | Amazon S3 | Store original uploaded documents |
+| Relational database | PostgreSQL | Store application records and conversation history |
+| Observability | GlassFlow Rius | Optional tracing |
 
 ## Architecture
 
-| Area | Implementation |
-| --- | --- |
-| Web/API | FastAPI and Uvicorn (`app/main.py`) |
-| UI | Jinja2 templates and static assets (`app/templates/`, `app/static/`) |
-| Document storage | Amazon S3 |
-| Text extraction | `pypdf` and `python-docx` |
-| Embeddings and answer generation | Amazon Bedrock |
-| Vector search | Pinecone serverless |
-| Relational data | PostgreSQL (`infra/schema.sql`) |
-| Retrieval flow | LangGraph (`app/graph.py`) |
+```mermaid
+flowchart LR
+    Browser[Browser UI] -->|Request upload URL| API[FastAPI]
+    API -->|Presigned URL| Browser
+    Browser -->|PUT document| S3[Amazon S3]
+    Browser -->|Complete upload| API
+    API -->|Synchronous ingestion| Worker[worker/ingest.py]
+    Worker -->|Read object| S3
+    Worker -->|Extract and embed| Bedrock[Amazon Bedrock]
+    Worker -->|Upsert vectors| Pinecone[Pinecone]
+    Worker -->|Metadata and audit| PostgreSQL[(PostgreSQL)]
 
-## Requirements
+    Browser -->|Question| API
+    API --> Graph[LangGraph RAG flow]
+    Graph -->|Conversation history| PostgreSQL
+    Graph -->|Embed and retrieve| Bedrock
+    Graph -->|Vector search| Pinecone
+    Graph -->|Grounded response| Bedrock
+    Graph -->|Answer and sources| API
+    API -.->|Optional traces| Rius[GlassFlow Rius]
+```
 
-- Windows, macOS, or Linux
-- Python 3.14 (the version used by the current project setup)
+Document ingestion runs synchronously during the completion request. Move it to a durable background job system before supporting larger workloads or production traffic.
+
+## Repository Structure
+
+```text
+.
+├── app/
+│   ├── main.py             # FastAPI routes and UI
+│   ├── graph.py            # LangGraph retrieval/generation flow
+│   ├── aws.py              # S3 and Bedrock clients
+│   ├── vector.py           # Pinecone index, search, and upsert
+│   ├── db.py               # PostgreSQL connections and audit helper
+│   ├── memory.py           # Conversation persistence
+│   ├── guardrails.py       # Deterministic input/output checks
+│   ├── observability.py    # Rius initialization and tracing
+│   ├── config.py           # Environment-backed settings
+│   ├── templates/          # Jinja2 templates
+│   └── static/             # Browser CSS and JavaScript
+├── worker/
+│   └── ingest.py           # File parsing and indexing
+├── infra/
+│   └── schema.sql          # PostgreSQL schema
+├── scripts/
+│   └── init_db.py          # Apply and verify the database schema
+├── docs/                   # Setup and project documentation
+├── requirements.txt
+├── .env.examples
+└── LICENSE
+```
+
+## Prerequisites
+
+- Python 3.14 (used by the current project setup)
 - PostgreSQL
 - AWS account access to the configured S3 bucket and Bedrock models
-- Pinecone project/API key
-- Optional: Rius API key for observability
+- Pinecone project and API key
+- Optional GlassFlow Rius API key
 
-## Setup
+## Quick Start
 
 ### 1. Create a virtual environment and install dependencies
 
@@ -49,107 +122,153 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
+Linux or macOS:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
 ### 2. Configure environment variables
 
-Create `.env` from the example only if you do not already have a configured `.env`:
+Create `.env` from the example only if you do not already have a configured `.env`.
+
+Windows PowerShell:
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.examples .env }
 ```
 
-Edit `.env` and replace placeholder values. Never commit `.env` or paste real credentials into source files.
+Linux or macOS:
+
+```bash
+test -f .env || cp .env.examples .env
+```
+
+Edit `.env` and replace all placeholder values. Do not commit `.env` or paste real credentials into source files.
 
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL |
-| `AWS_REGION` | AWS region used for S3 and Bedrock |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Optional pair of AWS credentials; both must be set together. If omitted, boto3's normal credential chain is used. |
-| `S3_BUCKET` | Bucket used for uploaded documents |
-| `BEDROCK_EMBED_MODEL` | Embedding model; default is `amazon.titan-embed-text-v2:0` |
-| `BEDROCK_CHAT_MODEL` | Chat model; default is `amazon.nova-lite-v1:0` |
-| `EMBED_DIM` | Embedding/index dimension; default is `1024` |
+| `AWS_REGION` | AWS region for S3 and Bedrock |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Optional credential pair; set both or neither. If omitted, boto3 uses its standard credential chain. |
+| `S3_BUCKET` | Private bucket used for document uploads |
+| `BEDROCK_EMBED_MODEL` | Embedding model; default `amazon.titan-embed-text-v2:0` |
+| `BEDROCK_CHAT_MODEL` | Chat model; default `amazon.nova-lite-v1:0` |
+| `EMBED_DIM` | Vector dimension; default `1024` |
 | `PINECONE_API_KEY` | Pinecone API key |
-| `PINECONE_INDEX_HOST` | Pinecone index **name** (despite the variable's legacy name) |
+| `PINECONE_INDEX_HOST` | Pinecone index **name** (legacy setting name) |
 | `PINECONE_CLOUD`, `PINECONE_REGION` | Serverless index cloud and region |
-| `PINECONE_READY_TIMEOUT` | Seconds to wait for a newly created index; default is `180` |
-| `HITL_ENABLED` | Enables the demo approval-record flow; default is `true` |
-| `MEMORY_TURNS` | Number of recent user/assistant turns to load; default is `6` |
-| `RIUS_API_KEY` | Optional observability key |
-| `RIUS_SERVICE_NAME` | Optional service name for Rius |
+| `PINECONE_READY_TIMEOUT` | Wait limit for index readiness; default `180` seconds |
+| `HITL_ENABLED` | Enable the demo approval-record flow; default `true` |
+| `MEMORY_TURNS` | Recent conversation turns to load; default `6` |
+| `RIUS_API_KEY` | Optional Rius API key |
+| `RIUS_SERVICE_NAME` | Optional Rius service name |
 | `RIUS_DISABLED` | Set to `true` to disable Rius initialization |
 
-The application creates a missing Pinecone index on its first vector operation when the API key has permission. It uses the configured dimension, cosine metric, cloud, and region. Existing indexes must have a matching dimension and cosine metric.
+The application creates a missing Pinecone index on its first vector operation if the API key is allowed to create indexes. The index must use the configured dimension and cosine metric.
 
 ### 3. Initialize PostgreSQL
 
-Run [infra/schema.sql](infra/schema.sql) against the database named by `DATABASE_URL` using your provider's SQL console or a PostgreSQL client. The schema creates the document, audit, feedback, approval, and chat-history tables. The app does not run schema migrations automatically.
+Run the schema initializer from the repository root:
+
+```powershell
+python scripts\init_db.py
+```
+
+The script loads `DATABASE_URL` from `.env`, applies [infra/schema.sql](infra/schema.sql), and verifies the required tables. The database must be reachable and provisioned before starting the application.
 
 ### 4. Configure AWS and S3
 
-- Enable access to the selected Bedrock embedding and chat models in the configured region.
-- Give the AWS identity permission to invoke those models and use the configured S3 bucket.
-- Configure the bucket's CORS policy to allow browser `PUT` requests from the local UI origin (for example, `http://127.0.0.1:8000`) with the `Content-Type` header.
+- Enable Amazon Bedrock access for the configured Nova Lite and Titan Text Embeddings V2 models in the selected region.
+- Provide AWS permissions for Bedrock model invocation and the configured S3 bucket. Use an AWS profile or workload role when possible; if using access keys, configure both key variables.
+- Configure S3 CORS to allow browser `PUT` requests from the UI's exact origin and the `Content-Type` header. For local development, common origins are `http://127.0.0.1:8000` and `http://localhost:8000`.
+- Keep the bucket private.
 
-## Run the application
+### 5. Start the application
 
 From the repository root, with the virtual environment active and `.env` configured:
 
 ```powershell
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Open:
 
-- UI: <http://127.0.0.1:8000/>
-- OpenAPI/Swagger: <http://127.0.0.1:8000/api/docs>
-- Liveness check: <http://127.0.0.1:8000/health/live>
-- Readiness check (requires PostgreSQL): <http://127.0.0.1:8000/health/ready>
+- App: <http://127.0.0.1:8000/>
+- OpenAPI documentation: <http://127.0.0.1:8000/api/docs>
+- Liveness: <http://127.0.0.1:8000/health/live>
+- Readiness (checks PostgreSQL): <http://127.0.0.1:8000/health/ready>
 
-## Typical workflows
+## Typical Workflows
 
 ### Upload and ingest a document
 
-The browser flow requests an upload URL from `POST /api/documents/uploads`, uploads the file directly to S3, then calls `POST /api/documents/complete`. Completion starts ingestion synchronously: the app downloads the object, extracts text, creates embeddings, and upserts vectors to Pinecone.
+The UI requests an upload URL from `POST /api/documents/uploads`, uploads the file directly to S3, then calls `POST /api/documents/complete`. Completion downloads the object, extracts text, creates embeddings, and upserts vectors to Pinecone synchronously.
 
-Supported extensions are `.pdf`, `.docx`, `.txt`, and `.md`. The default maximum upload size is 10 MiB.
+Supported extensions are `.pdf`, `.docx`, `.txt`, and `.md`. The default maximum size is 10 MiB. Scanned PDFs without extractable text are not OCR-processed.
 
 ### Ask a question
 
-Submit a question in the UI or call `POST /api/chat`. The chat flow checks the question, retrieves tenant-scoped passages, generates an answer when evidence is found, and returns source excerpts. Conversation history is associated with a conversation UUID.
+Ask a question in the UI or call `POST /api/chat`. The chat flow checks the input, loads recent history, retrieves relevant passages, and generates a grounded answer with source excerpts when evidence is found.
 
-## API overview
+## API Reference
 
-| Method | Path | Purpose |
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/health/live` | Process liveness |
-| `GET` | `/health/ready` | PostgreSQL readiness |
-| `POST` | `/api/documents/uploads` | Create a document record and presigned upload URL |
+| `GET` | `/` | Browser app |
+| `GET` | `/health/live` | Liveness check |
+| `GET` | `/health/ready` | PostgreSQL readiness check |
+| `POST` | `/api/documents/uploads` | Create document record and presigned URL |
 | `POST` | `/api/documents/complete` | Start document ingestion |
 | `GET` | `/api/documents` | List documents visible to the demo principal |
-| `POST` | `/api/chat` | Ask a question and receive an answer with sources |
-| `GET` | `/api/conversations/{conversation_id}/messages` | Read conversation history |
+| `POST` | `/api/chat` | Ask a question |
+| `GET` | `/api/conversations/{conversation_id}/messages` | Read conversation messages |
 | `POST` | `/api/feedback` | Save feedback |
 | `GET` | `/api/admin/metrics` | Read document and feedback counts |
 | `GET` | `/api/approvals` | List approval records |
 | `POST` | `/api/approvals/{approval_id}/decision` | Record an approval decision |
 | `GET` | `/api/admin/guardrails` | Read guardrail event counts |
 
-Interactive request/response schemas are available at `/api/docs`.
+See `/api/docs` for request and response schemas.
 
-## Validation and tests
+## Testing
 
-Basic syntax check:
+Basic Python syntax check:
 
 ```powershell
 python -m compileall -q app worker
 ```
 
-`TEST/TEST_BEDROCK.py` makes live Bedrock requests. Run it only after configuring AWS credentials, model access, and the intended region; it is not an offline unit test.
+`TEST/TEST_BEDROCK.py` sends live requests to Amazon Bedrock. Run it only with valid AWS credentials, model access, and the intended region; it is not an offline unit test. Live integration checks can incur service charges.
 
-## Important limitations
+## Security and Limitations
 
-- `app/demo_context.py` supplies a fixed demo user and tenant. Real authentication and authorization are not implemented.
-- Guardrails are deterministic application checks, not managed Bedrock guardrails or a substitute for security review.
-- Approval decisions are records only; they do not execute actions.
-- Document ingestion runs synchronously during the completion request.
-- Live integration tests require configured AWS, PostgreSQL, and Pinecone services and may incur charges.
+- `app/demo_context.py` uses a fixed demo user and tenant. Real authentication and role-based authorization are not implemented.
+- Guardrails are deterministic application checks, not a replacement for IAM, input review, or managed Bedrock guardrails.
+- Approval decisions are records only and do not execute requested actions.
+- Document ingestion is synchronous.
+- Configure TLS, rate limits, least-privilege IAM, secret management, tenant isolation, monitoring, and backups before any production use.
+- Live integration requires reachable PostgreSQL, AWS, and Pinecone services.
+
+## Deployment
+
+The repository does not currently include a Dockerfile or a GitHub Actions deployment workflow. Deploying it requires creating and securing those components, configuring service credentials safely, and adding health checks and rollback procedures. Do not treat a successful container start as proof that all dependent services are available.
+
+## Troubleshooting
+
+| Symptom | Checks |
+| --- | --- |
+| `ModuleNotFoundError: No module named 'Fastapi'` | Use the correct lowercase `fastapi` import and run Uvicorn from the repository root in the active environment. |
+| `/health/ready` fails | Check PostgreSQL availability, `DATABASE_URL`, and schema initialization. |
+| Browser upload fails | Check the exact UI origin in S3 CORS, S3 permissions, bucket name, and presigned URL. |
+| Upload completion returns 502 | Read server logs; check S3 object access, Bedrock model access, embedding dimension, and Pinecone permissions. |
+| Pinecone index error | Check the API key, index-creation quota, cloud/region, dimension, and cosine metric. |
+| Bedrock validation or access error | Check the model ID, request access, IAM permissions, region, and model request format. |
+| Chat returns no sources | Confirm ingestion completed and the document is visible to the configured demo tenant/principal. |
+
+## License
+
+This project is distributed under the [Apache License 2.0](LICENSE).

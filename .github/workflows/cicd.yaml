@@ -118,6 +118,92 @@ jobs:
           aws-region: us-east-1
 
       # ----------------------------------------
+      # ENABLE SSM ON EC2 INSTANCE
+      # ----------------------------------------
+
+      - name: Enable SSM on EC2 Instance
+        env:
+          INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+
+          ROLE_NAME="atlas-github-ssm-role"
+          PROFILE_NAME="atlas-github-ssm-profile"
+
+          if ! aws iam get-role --role-name "$ROLE_NAME" >/dev/null 2>&1; then
+            aws iam create-role \
+              --role-name "$ROLE_NAME" \
+              --assume-role-policy-document \
+                '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}' \
+              >/dev/null
+          fi
+
+          aws iam attach-role-policy \
+            --role-name "$ROLE_NAME" \
+            --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+          aws iam attach-role-policy \
+            --role-name "$ROLE_NAME" \
+            --policy-arn arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+
+          if ! aws iam get-instance-profile --instance-profile-name "$PROFILE_NAME" >/dev/null 2>&1; then
+            aws iam create-instance-profile \
+              --instance-profile-name "$PROFILE_NAME" \
+              >/dev/null
+          fi
+
+          PROFILE_ROLE=$(aws iam get-instance-profile \
+            --instance-profile-name "$PROFILE_NAME" \
+            --query "InstanceProfile.Roles[0].RoleName" \
+            --output text)
+
+          if [ "$PROFILE_ROLE" = "None" ]; then
+            aws iam add-role-to-instance-profile \
+              --instance-profile-name "$PROFILE_NAME" \
+              --role-name "$ROLE_NAME"
+          elif [ "$PROFILE_ROLE" != "$ROLE_NAME" ]; then
+            echo "::error::Instance profile $PROFILE_NAME belongs to role $PROFILE_ROLE"
+            exit 1
+          fi
+
+          PROFILE_ARN=$(aws iam get-instance-profile \
+            --instance-profile-name "$PROFILE_NAME" \
+            --query "InstanceProfile.Arn" \
+            --output text)
+
+          ASSOCIATION_ID=$(aws ec2 describe-iam-instance-profile-associations \
+            --filters "Name=instance-id,Values=$INSTANCE_ID" \
+            --query "IamInstanceProfileAssociations[0].AssociationId" \
+            --output text)
+
+          if [ "$ASSOCIATION_ID" = "None" ] || [ -z "$ASSOCIATION_ID" ]; then
+            aws ec2 associate-iam-instance-profile \
+              --instance-id "$INSTANCE_ID" \
+              --iam-instance-profile Arn="$PROFILE_ARN"
+          else
+            aws ec2 replace-iam-instance-profile-association \
+              --association-id "$ASSOCIATION_ID" \
+              --iam-instance-profile Arn="$PROFILE_ARN"
+          fi
+
+          for attempt in {1..30}; do
+            SSM_STATUS=$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+              --query "InstanceInformationList[0].PingStatus" \
+              --output text)
+
+            if [ "$SSM_STATUS" = "Online" ]; then
+              echo "EC2 instance is available through SSM"
+              exit 0
+            fi
+
+            sleep 10
+          done
+
+          echo "::error::EC2 instance did not become available through SSM"
+          exit 1
+
+      # ----------------------------------------
       # CONSTRUCT DOCKER IMAGE URI
       # ----------------------------------------
 

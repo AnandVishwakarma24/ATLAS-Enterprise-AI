@@ -1,0 +1,347 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Deploy ATLAS Enterprise AI on a Docker-enabled EC2 instance.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+  AllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    AllowedPattern: ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+  GitRepositoryUrl:
+    Type: String
+    Default: https://github.com/AnandVishwakarma24/ATLAS-Enterprise-AI.git
+  GitBranch:
+    Type: String
+    Default: main
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+  PineconeApiKey:
+    Type: String
+    NoEcho: true
+  PineconeIndexHost:
+    Type: String
+    Default: atlas-enterprise-ai-index
+  RiusApiKey:
+    Type: String
+    NoEcho: true
+    Default: disabled
+  RiusDisabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-vpc"
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-igw"
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-public-subnet"
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP to the ATLAS web service
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref AllowedCidr
+
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - Content-Type
+            AllowedMethods:
+              - PUT
+            AllowedOrigins:
+              - !Ref AllowedOrigin
+            MaxAge: 3000
+
+  DatabaseUrlParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${AWS::StackName}/database-url"
+      Type: SecureString
+      Value: !Ref DatabaseUrl
+      Description: PostgreSQL connection URL for ATLAS
+
+  PineconeApiKeyParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${AWS::StackName}/pinecone-api-key"
+      Type: SecureString
+      Value: !Ref PineconeApiKey
+      Description: Pinecone API key for ATLAS
+
+  RiusApiKeyParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${AWS::StackName}/rius-api-key"
+      Type: SecureString
+      Value: !Ref RiusApiKey
+      Description: Optional Rius API key for ATLAS
+
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: AtlasRuntimeAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/pinecone-api-key"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/rius-api-key"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3Bucket}/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3Bucket}"
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*"
+              - Effect: Allow
+                Action: cloudformation:SignalResource
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+        - PolicyName: AtlasECRPull
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:DescribeRepositories
+                  - ecr:ListImages
+                  - ecr:GetRepositoryPolicy
+                  - ecr:DescribeImages
+                Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/atlas-enterprise-ai"
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2Role
+
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - VPCGatewayAttachment
+      - DatabaseUrlParameter
+      - PineconeApiKeyParameter
+      - RiusApiKeyParameter
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT15M
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref InstanceSecurityGroup
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 20
+            VolumeType: gp3
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-instance"
+      UserData:
+        Fn::Base64:
+          Fn::Sub: |
+            #!/bin/bash
+            set -euxo pipefail
+
+            signal_failure() {
+              aws cloudformation signal-resource \
+                --stack-name "${AWS::StackName}" \
+                --logical-resource-id EC2Instance \
+                --unique-id "atlas-failure-$(date +%s)" \
+                --status FAILURE \
+                --region "${AWS::Region}" || true
+            }
+            trap signal_failure ERR
+
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io awscli git jq curl
+            systemctl enable --now docker
+
+            rm -rf /opt/atlas
+            git clone --depth 1 --branch "${GitBranch}" "${GitRepositoryUrl}" /opt/atlas
+            docker build --tag atlas-enterprise-ai:latest /opt/atlas
+
+            DATABASE_URL="$(aws ssm get-parameter \
+              --name "/${AWS::StackName}/database-url" \
+              --with-decryption --query Parameter.Value --output text \
+              --region "${AWS::Region}")"
+            PINECONE_API_KEY="$(aws ssm get-parameter \
+              --name "/${AWS::StackName}/pinecone-api-key" \
+              --with-decryption --query Parameter.Value --output text \
+              --region "${AWS::Region}")"
+            RIUS_API_KEY="$(aws ssm get-parameter \
+              --name "/${AWS::StackName}/rius-api-key" \
+              --with-decryption --query Parameter.Value --output text \
+              --region "${AWS::Region}")"
+
+            {
+              printf 'DATABASE_URL=%s\n' "${!DATABASE_URL}"
+              printf 'AWS_REGION=%s\n' "${AWS::Region}"
+              printf 'S3_BUCKET=%s\n' "${S3Bucket}"
+              printf 'BEDROCK_EMBED_MODEL=%s\n' "amazon.titan-embed-text-v2:0"
+              printf 'BEDROCK_CHAT_MODEL=%s\n' "amazon.nova-lite-v1:0"
+              printf 'EMBED_DIM=%s\n' "1024"
+              printf 'PINECONE_API_KEY=%s\n' "${!PINECONE_API_KEY}"
+              printf 'PINECONE_INDEX_HOST=%s\n' "${PineconeIndexHost}"
+              printf 'PINECONE_CLOUD=%s\n' "aws"
+              printf 'PINECONE_REGION=%s\n' "${AWS::Region}"
+              printf 'PINECONE_READY_TIMEOUT=%s\n' "180"
+              printf 'HITL_ENABLED=%s\n' "true"
+              printf 'MEMORY_TURNS=%s\n' "6"
+              printf 'RIUS_DISABLED=%s\n' "${RiusDisabled}"
+              printf 'RIUS_API_KEY=%s\n' "${!RIUS_API_KEY}"
+              printf 'RIUS_SERVICE_NAME=%s\n' "atlas-enterprise-ai"
+            } > /opt/atlas.env
+            chmod 600 /opt/atlas.env
+
+            docker rm -f atlas-enterprise-ai >/dev/null 2>&1 || true
+            docker run --detach \
+              --name atlas-enterprise-ai \
+              --restart unless-stopped \
+              --publish 80:8000 \
+              --env-file /opt/atlas.env \
+              atlas-enterprise-ai:latest
+
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1/health/live >/dev/null; then
+                break
+              fi
+              sleep 5
+            done
+            curl --fail --silent http://127.0.0.1/health/live >/dev/null
+
+            aws cloudformation signal-resource \
+              --stack-name "${AWS::StackName}" \
+              --logical-resource-id EC2Instance \
+              --unique-id "atlas-success-$(date +%s)" \
+              --status SUCCESS \
+              --region "${AWS::Region}"
+            trap - ERR
+
+Outputs:
+  PublicUrl:
+    Description: Public HTTP URL for the ATLAS application
+    Value: !Sub "http://${EC2Instance.PublicDnsName}"
+  PublicIp:
+    Description: Public IPv4 address
+    Value: !GetAtt EC2Instance.PublicIp
+  InstanceId:
+    Description: EC2 instance ID for SSM Session Manager
+    Value: !Ref EC2Instance
+  S3BucketName:
+    Description: Private S3 bucket used by ATLAS
+    Value: !Ref S3Bucket
